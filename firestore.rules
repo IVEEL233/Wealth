@@ -1,0 +1,180 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Primitives
+    function isSignedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function isValidId(id) { return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    // --- Entity Validators ---
+
+    function isValidUserProfile(data) {
+      return data.size() >= 2 && data.size() <= 3 &&
+             data.keys().hasAll(['currency', 'createdAt']) &&
+             data.currency is string && data.currency.size() <= 10 &&
+             data.createdAt is timestamp &&
+             (data.keys().hasAll(['theme']) ? (data.theme is string && data.theme.size() <= 20) : true);
+    }
+
+    function isValidIncomeSource(data) {
+      return data.size() >= 6 && data.size() <= 7 &&
+             data.keys().hasAll(['userId', 'name', 'type', 'frequency', 'isActive', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.type is string && data.type.size() > 0 && data.type.size() <= 50 &&
+             data.frequency is string && data.frequency.size() > 0 && data.frequency.size() <= 50 &&
+             data.isActive is bool &&
+             data.createdAt is timestamp &&
+             (data.keys().hasAll(['expectedAmount']) ? (data.expectedAmount is number && data.expectedAmount >= 0) : true);
+    }
+
+    function isValidCategory(data) {
+      return data.size() == 5 &&
+             data.keys().hasAll(['userId', 'name', 'type', 'icon', 'color']) &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 50 &&
+             data.type is string && data.type.matches('^(income|expense)$') &&
+             data.icon is string && data.icon.size() <= 50 &&
+             data.color is string && data.color.size() <= 20;
+    }
+
+    function isValidTransaction(data) {
+      return data.size() >= 5 && data.size() <= 12 &&
+             data.keys().hasAll(['userId', 'type', 'amount', 'date', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.type is string && data.type.matches('^(income|expense)$') &&
+             data.amount is number && data.amount >= 0 &&
+             data.date is string && data.date.size() <= 50 &&
+             data.createdAt is timestamp &&
+             (data.keys().hasAll(['categoryId']) ? (data.categoryId is string && data.categoryId.size() <= 128) : true) &&
+             (data.keys().hasAll(['incomeSourceId']) ? (data.incomeSourceId is string || data.incomeSourceId == null) : true) &&
+             (data.keys().hasAll(['merchant']) ? (data.merchant is string || data.merchant == null) : true) &&
+             (data.keys().hasAll(['paymentMethod']) ? (data.paymentMethod is string || data.paymentMethod == null) : true) &&
+             (data.keys().hasAll(['note']) ? (data.note is string || data.note == null) : true) &&
+             (data.keys().hasAll(['inputMethod']) ? (data.inputMethod is string && data.inputMethod.size() <= 50) : true) &&
+             (data.keys().hasAll(['receiptId']) ? (data.receiptId is string || data.receiptId == null) : true);
+    }
+
+    function isValidReceipt(data) {
+      return data.size() >= 3 && data.size() <= 9 &&
+             data.keys().hasAll(['userId', 'imageUrl', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.imageUrl is string && data.imageUrl.size() <= 2000 &&
+             data.createdAt is timestamp &&
+             (data.keys().hasAll(['transactionId']) ? (data.transactionId is string || data.transactionId == null) : true) &&
+             (data.keys().hasAll(['merchant']) ? (data.merchant is string && data.merchant.size() <= 100) : true) &&
+             (data.keys().hasAll(['rawText']) ? (data.rawText is string && data.rawText.size() <= 10000) : true) &&
+             (data.keys().hasAll(['qrData']) ? (data.qrData is string || data.qrData == null) : true) &&
+             (data.keys().hasAll(['totalAmount']) ? (data.totalAmount is number && data.totalAmount >= 0) : true) &&
+             (data.keys().hasAll(['receiptDate']) ? (data.receiptDate is string && data.receiptDate.size() <= 50) : true);
+    }
+
+    function isValidBudget(data) {
+      return data.size() >= 6 && data.size() <= 7 &&
+             data.keys().hasAll(['userId', 'categoryId', 'month', 'year', 'limitAmount', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.categoryId is string && data.categoryId.size() <= 128 &&
+             data.month is number && data.month >= 1 && data.month <= 12 &&
+             data.year is number && data.year >= 2000 && data.year <= 2100 &&
+             data.limitAmount is number && data.limitAmount >= 0 &&
+             data.createdAt is timestamp &&
+             (data.keys().hasAll(['spentAmount']) ? (data.spentAmount is number && data.spentAmount >= 0) : true);
+    }
+
+    function isValidSavingsGoal(data) {
+      return data.size() == 6 &&
+             data.keys().hasAll(['userId', 'name', 'targetAmount', 'currentAmount', 'deadline', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.targetAmount is number && data.targetAmount >= 0 &&
+             data.currentAmount is number && data.currentAmount >= 0 &&
+             data.deadline is string && data.deadline.size() <= 50 &&
+             data.createdAt is timestamp;
+    }
+
+    // --- Collections ---
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false; // Users cannot list other users
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUserProfile(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUserProfile(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'theme']);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /incomeSources/{incomeSourceId} {
+      allow get: if isSignedIn() && isValidId(incomeSourceId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(incomeSourceId) && isValidIncomeSource(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(incomeSourceId) && existing().userId == request.auth.uid && isValidIncomeSource(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().userId == existing().userId &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'frequency', 'expectedAmount', 'isActive']);
+      allow delete: if isSignedIn() && isValidId(incomeSourceId) && existing().userId == request.auth.uid;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(categoryId) && isValidCategory(incoming());
+      allow update: if isSignedIn() && isValidId(categoryId) && existing().userId == request.auth.uid && isValidCategory(incoming()) &&
+                    incoming().userId == existing().userId &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'icon', 'color']);
+      allow delete: if isSignedIn() && isValidId(categoryId) && existing().userId == request.auth.uid;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(transactionId) && isValidTransaction(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(transactionId) && existing().userId == request.auth.uid && isValidTransaction(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().userId == existing().userId &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'date', 'categoryId', 'incomeSourceId', 'merchant', 'paymentMethod', 'note', 'inputMethod', 'receiptId']);
+      allow delete: if isSignedIn() && isValidId(transactionId) && existing().userId == request.auth.uid;
+    }
+
+    match /receipts/{receiptId} {
+      allow get: if isSignedIn() && isValidId(receiptId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(receiptId) && isValidReceipt(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(receiptId) && existing().userId == request.auth.uid && isValidReceipt(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().userId == existing().userId &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['transactionId', 'imageUrl', 'merchant', 'rawText', 'qrData', 'totalAmount', 'receiptDate']);
+      allow delete: if isSignedIn() && isValidId(receiptId) && existing().userId == request.auth.uid;
+    }
+
+    match /budgets/{budgetId} {
+      allow get: if isSignedIn() && isValidId(budgetId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(budgetId) && isValidBudget(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(budgetId) && existing().userId == request.auth.uid && isValidBudget(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().userId == existing().userId &&
+                    incoming().categoryId == existing().categoryId &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['limitAmount', 'spentAmount']);
+      allow delete: if isSignedIn() && isValidId(budgetId) && existing().userId == request.auth.uid;
+    }
+
+    match /savingsGoals/{savingsGoalId} {
+      allow get: if isSignedIn() && isValidId(savingsGoalId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(savingsGoalId) && isValidSavingsGoal(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(savingsGoalId) && existing().userId == request.auth.uid && isValidSavingsGoal(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().userId == existing().userId &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'targetAmount', 'currentAmount', 'deadline']);
+      allow delete: if isSignedIn() && isValidId(savingsGoalId) && existing().userId == request.auth.uid;
+    }
+  }
+}

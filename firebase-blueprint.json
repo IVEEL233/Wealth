@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences and profile data isolated per user",
+      "type": "object",
+      "properties": {
+        "currency": { "type": "string" },
+        "theme": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["currency", "createdAt"]
+    },
+    "IncomeSource": {
+      "title": "IncomeSource",
+      "description": "A user's income stream",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "frequency": { "type": "string" },
+        "expectedAmount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "name", "type", "frequency", "isActive", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Expense or income categorization",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "icon": { "type": "string" },
+        "color": { "type": "string" }
+      },
+      "required": ["userId", "name", "type", "icon", "color"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A financial record of income or expense",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "amount": { "type": "number" },
+        "date": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "incomeSourceId": { "type": ["string", "null"] },
+        "merchant": { "type": ["string", "null"] },
+        "paymentMethod": { "type": ["string", "null"] },
+        "note": { "type": ["string", "null"] },
+        "inputMethod": { "type": "string" },
+        "receiptId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "type", "amount", "date", "createdAt"]
+    },
+    "Receipt": {
+      "title": "Receipt",
+      "description": "Scanned receipt data",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "transactionId": { "type": ["string", "null"] },
+        "imageUrl": { "type": "string" },
+        "merchant": { "type": "string" },
+        "rawText": { "type": "string" },
+        "qrData": { "type": ["string", "null"] },
+        "totalAmount": { "type": "number" },
+        "receiptDate": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "imageUrl", "createdAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly budget limit per category",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "month": { "type": "number" },
+        "year": { "type": "number" },
+        "limitAmount": { "type": "number" },
+        "spentAmount": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "categoryId", "month", "year", "limitAmount", "createdAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Goal for saving money",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "deadline": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "name", "targetAmount", "currentAmount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile data, isolated to the authenticated user via their userId."
+    },
+    "/incomeSources/{incomeSourceId}": {
+      "schema": { "$ref": "#/entities/IncomeSource" },
+      "description": "User's income sources. Must match request.auth.uid"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "User's specific categories."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "The master ledger of financial records."
+    },
+    "/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/Receipt" },
+      "description": "Data extracted from receipts."
+    },
+    "/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Monthly budget plan."
+    },
+    "/savingsGoals/{savingsGoalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User savings goals."
+    }
+  }
+}
